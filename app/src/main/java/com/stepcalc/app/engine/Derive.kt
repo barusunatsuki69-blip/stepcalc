@@ -4,14 +4,19 @@ class Deriver(private val v: String, private val log: StepLog) {
     private fun s(e: Expr): String = e.str()
     private fun sx(e: Expr): String = Simp.simp(e).str()
     private fun dd(e: Expr): String = "D[" + s(e) + "]"
+    private fun f2(e: Expr): String = e.strP(2)
 
     fun d(e: Expr): Expr {
         if (!e.has(v)) {
-            log.add("d.const", listOf(s(e)), listOf(dd(e) + " = 0"))
+            log.add("d.const", listOf(s(e)), listOf(dd(e) + " = 0"),
+                L("${s(e)} non contiene $v: è una costante, quindi la sua derivata è 0.", "${s(e)} does not contain $v: it is a constant, so its derivative is 0."))
             return ZERO
         }
         return when (e) {
-            is Sym -> { log.add("d.var", listOf(v), listOf("D[$v] = 1")); ONE }
+            is Sym -> {
+                log.add("d.var", listOf(v), listOf("D[$v] = 1"), L("La derivata di $v rispetto a $v è 1.", "The derivative of $v with respect to $v is 1."))
+                ONE
+            }
             is Add -> dAdd(e)
             is Mul -> dMul(e)
             is Pow -> dPow(e)
@@ -21,7 +26,8 @@ class Deriver(private val v: String, private val log: StepLog) {
     }
 
     private fun dAdd(e: Add): Expr {
-        log.add("d.sum", emptyList(), listOf(dd(e) + " = " + e.ts.joinToString(" + ") { dd(it) }))
+        log.add("d.sum", emptyList(), listOf(dd(e) + " = " + e.ts.joinToString(" + ") { dd(it) }),
+            L("Deriviamo ogni termine separatamente e poi sommiamo i risultati.", "Differentiate each term separately, then add the results."))
         log.depth++
         val parts = e.ts.map { d(it) }
         log.depth--
@@ -34,7 +40,8 @@ class Deriver(private val v: String, private val log: StepLog) {
         if (indep.isNotEmpty() && dep.isNotEmpty()) {
             val c: Expr = if (indep.size == 1) indep[0] else Mul(indep)
             val rest: Expr = if (dep.size == 1) dep[0] else Mul(dep)
-            log.add("d.constmul", listOf(s(c)), listOf(dd(e) + " = " + s(c) + "·" + dd(rest)))
+            log.add("d.constmul", listOf(s(c)), listOf(dd(e) + " = " + s(c) + "·" + dd(rest)),
+                L("Il fattore costante ${s(c)} resta davanti: deriviamo solo ${s(rest)}.", "The constant factor ${s(c)} stays in front: we only differentiate ${s(rest)}."))
             log.depth++
             val dr = d(rest)
             log.depth--
@@ -51,7 +58,10 @@ class Deriver(private val v: String, private val log: StepLog) {
         if (denF.isNotEmpty()) {
             val f: Expr = if (numF.isEmpty()) ONE else if (numF.size == 1) numF[0] else Mul(numF)
             val g: Expr = if (denF.size == 1) denF[0] else Mul(denF)
-            log.add("d.quotient", emptyList(), listOf("D[f/g] = (D[f]·g - f·D[g]) / g²", "f = " + s(f), "g = " + s(g)))
+            log.add("d.quotient", emptyList(),
+                listOf(dd(e) + " = (" + dd(f) + "·" + f2(g) + " - " + f2(f) + "·" + dd(g) + ") / " + Pow(g, num(2)).strP(2), "f = " + s(f), "g = " + s(g)),
+                L("Regola del quoziente con f = ${s(f)} e g = ${s(g)}: derivata del numeratore per il denominatore, meno il numeratore per la derivata del denominatore, tutto diviso g².",
+                    "Quotient rule with f = ${s(f)} and g = ${s(g)}: derivative of the top times the bottom, minus the top times the derivative of the bottom, all over g²."))
             log.depth++
             val df = d(f)
             val dg = d(g)
@@ -60,7 +70,10 @@ class Deriver(private val v: String, private val log: StepLog) {
         }
         val f = e.fs[0]
         val g: Expr = if (e.fs.size == 2) e.fs[1] else Mul(e.fs.drop(1))
-        log.add("d.product", emptyList(), listOf("D[f·g] = D[f]·g + f·D[g]", "f = " + s(f), "g = " + s(g)))
+        log.add("d.product", emptyList(),
+            listOf(dd(e) + " = " + dd(f) + "·" + f2(g) + " + " + f2(f) + "·" + dd(g), "f = " + s(f), "g = " + s(g)),
+            L("Regola del prodotto con f = ${s(f)} e g = ${s(g)}: deriviamo f tenendo fermo g, poi g tenendo fermo f.",
+                "Product rule with f = ${s(f)} and g = ${s(g)}: differentiate f keeping g, then g keeping f."))
         log.depth++
         val df = d(f)
         val dg = d(g)
@@ -74,10 +87,14 @@ class Deriver(private val v: String, private val log: StepLog) {
         if (!x.has(v)) {
             if (b is Sym && b.name == v) {
                 val res = Mul(listOf(x, Pow(b, eSub(x, ONE))))
-                log.add("d.power", emptyList(), listOf(dd(e) + " = " + s(x) + "·" + s(Pow(b, eSub(x, ONE)).let { Simp.simp(it) }) + " = " + sx(res)))
+                log.add("d.power", emptyList(), listOf(dd(e) + " = " + x.strP(3) + "·" + Pow(b, eSub(x, ONE)).str() + " = " + sx(res)),
+                    L("L'esponente ${s(x)} scende davanti e il nuovo esponente è ${s(x)} − 1.", "The exponent ${s(x)} comes down in front and the new exponent is ${s(x)} − 1."))
                 return res
             }
-            log.add("d.powerchain", emptyList(), listOf("D[f^n] = n·f^(n-1)·D[f]", "f = " + s(b), "n = " + s(x)))
+            log.add("d.powerchain", emptyList(),
+                listOf(dd(e) + " = " + x.strP(3) + "·" + Simp.simp(Pow(b, eSub(x, ONE))).strP(2) + "·" + dd(b)),
+                L("Potenza di una funzione: l'esponente ${s(x)} scende davanti, l'esponente diventa ${s(x)} − 1 e moltiplichiamo per la derivata della base ${s(b)}.",
+                    "Power of a function: the exponent ${s(x)} comes down, the new exponent is ${s(x)} − 1, and we multiply by the derivative of the base ${s(b)}."))
             log.depth++
             val db = d(b)
             log.depth--
@@ -85,19 +102,26 @@ class Deriver(private val v: String, private val log: StepLog) {
         }
         if (!b.has(v)) {
             if (b is Cst && b.name == "e") {
-                log.add("d.expe", emptyList(), listOf("D[e^u] = e^u·D[u]", "u = " + s(x)))
+                log.add("d.expe", emptyList(), listOf(dd(e) + " = " + s(e) + "·" + dd(x)),
+                    L("L'esponenziale di base e si riscrive uguale e si moltiplica per la derivata dell'esponente ${s(x)}.",
+                        "The exponential with base e stays the same and is multiplied by the derivative of the exponent ${s(x)}."))
                 log.depth++
                 val du = d(x)
                 log.depth--
                 return Mul(listOf(e, du))
             }
-            log.add("d.expa", emptyList(), listOf("D[a^u] = a^u·ln(a)·D[u]", "a = " + s(b), "u = " + s(x)))
+            log.add("d.expa", emptyList(), listOf(dd(e) + " = " + s(e) + "·ln(" + s(b) + ")·" + dd(x)),
+                L("L'esponenziale di base ${s(b)} si riscrive uguale, per ln(${s(b)}) e per la derivata dell'esponente ${s(x)}.",
+                    "The exponential with base ${s(b)} stays the same, times ln(${s(b)}) and the derivative of the exponent ${s(x)}."))
             log.depth++
             val du = d(x)
             log.depth--
             return Mul(listOf(e, Fn("ln", b), du))
         }
-        log.add("d.genpow", emptyList(), listOf("D[f^g] = f^g·(D[g]·ln f + g·D[f]/f)", "f = " + s(b), "g = " + s(x)))
+        log.add("d.genpow", emptyList(),
+            listOf(dd(e) + " = " + s(e) + "·(" + dd(x) + "·ln(" + s(b) + ") + " + f2(x) + "·" + dd(b) + "/" + f2(b) + ")"),
+            L("Base ed esponente contengono $v: scriviamo ${s(e)} = e^(${s(x)}·ln ${s(b)}) e deriviamo.",
+                "Both the base and the exponent contain $v: write ${s(e)} = e^(${s(x)}·ln ${s(b)}) and differentiate."))
         log.depth++
         val db = d(b)
         val dx = d(x)
@@ -111,10 +135,13 @@ class Deriver(private val v: String, private val log: StepLog) {
         val formula = sx(outer(e.name, Sym("u")))
         if (u is Sym && u.name == v) {
             val res = outer(e.name, u)
-            log.add("d.fn", listOf(fname, sx(res)), listOf(dd(e) + " = " + sx(res)))
+            log.add("d.fn", listOf(fname, sx(res)), listOf(dd(e) + " = " + sx(res)),
+                L("Derivata notevole di $fname.", "Standard derivative of $fname."))
             return res
         }
-        log.add("d.chain", listOf(fname, formula), listOf("D[f(u)] = f'(u)·D[u]", "u = " + s(u), "f'(u) = " + formula))
+        log.add("d.chain", listOf(fname, formula), listOf(dd(e) + " = " + sx(outer(e.name, u)) + "·" + dd(u)),
+            L("Funzione composta: la funzione esterna è $fname e l'argomento è u = ${s(u)}. Deriviamo la funzione esterna e moltiplichiamo per D[u].",
+                "Chain rule: the outer function is $fname and the inner function is u = ${s(u)}. Differentiate the outer function and multiply by D[u]."))
         log.depth++
         val du = d(u)
         log.depth--
@@ -156,8 +183,10 @@ object Calculus {
             val combined = Simp.simp(raw)
             expanded = finalForm(raw)
             factored = factoredForm(raw)
-            log.add("d.combine", emptyList(), listOf("D = " + combined.str()))
-            if (expanded.str() != combined.str()) log.add("d.simplify", emptyList(), listOf("D = " + expanded.str()))
+            log.add("d.combine", emptyList(), listOf("D = " + combined.str()),
+                L("Sostituiamo le derivate trovate nei passaggi precedenti.", "Substitute the derivatives found in the steps above."))
+            if (expanded.str() != combined.str()) log.add("d.simplify", emptyList(), listOf("D = " + expanded.str()),
+                L("Sviluppiamo e sommiamo i termini simili.", "Expand and add the like terms."))
             cur = expanded
         }
         val label = "f" + "'".repeat(order) + "($v)"

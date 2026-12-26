@@ -43,15 +43,70 @@ object Engine {
         return EqSolver(v, StepLog()).run(eq.first, eq.second)
     }
 
+    private fun isFraction(s: Expr, v: String): Boolean {
+        if (s !is Mul) return false
+        var hasDen = false
+        for (f in s.fs) {
+            if (f is Pow && f.e is Num && (f.e as Num).v.isInt && (f.e as Num).v.sign < 0) {
+                if (toPoly(f.b, v) == null) return false
+                hasDen = true
+            } else if (toPoly(f, v) == null) return false
+        }
+        return hasDen
+    }
+
+    /** Factor-and-cancel steps for a single algebraic fraction; returns true when the fraction was fully handled. */
+    private fun fractionSteps(e: Expr, log: StepLog): Boolean {
+        val s = Simp.simp(e)
+        val vars = s.syms()
+        if (vars.size != 1) return false
+        val v = vars.first()
+        if (!isFraction(s, v)) return false
+        val rf = toRatFunc(s, v) ?: return false
+        if (rf.second.deg < 1 || rf.first.isZero) return false
+        val g = Poly.gcd(rf.first, rf.second)
+        if (g.deg < 1) return false
+        val num0 = factorPoly(rf.first).toExpr(v)
+        val den0 = factorPoly(rf.second).toExpr(v)
+        val gStr = factorPoly(g).toExpr(v).str()
+        log.add("m.fraction.factor", emptyList(), listOf(Mul(listOf(num0, Pow(den0, MINUS_ONE))).str()),
+            L("Scomponiamo il numeratore e il denominatore: ${factorPoly(rf.first).toExpr(v).str()} sopra e ${factorPoly(rf.second).toExpr(v).str()} sotto.",
+                "Factor the numerator and the denominator: ${factorPoly(rf.first).toExpr(v).str()} on top and ${factorPoly(rf.second).toExpr(v).str()} below."))
+        val cf = factoredForm(e)
+        val ff = finalForm(e)
+        val lines = ArrayList<String>()
+        lines.add(cf.str())
+        if (ff.str() != cf.str()) lines.add(ff.str())
+        log.add("m.fraction.cancel", emptyList(), lines,
+            L("Il fattore $gStr compare sia sopra sia sotto: lo semplifichiamo.", "The factor $gStr appears both above and below: we cancel it."))
+        return true
+    }
+
+    private fun expandNote(trace: List<String>): String =
+        if (trace.isNotEmpty()) L("Moltiplichiamo ogni termine di un fattore per ogni termine dell'altro, poi sommiamo i termini simili.",
+            "Multiply every term of one factor by every term of the other, then add the like terms.")
+        else L("Sviluppiamo i prodotti.", "Expand the products.")
+
+    private fun expandLines(trace: List<String>, ex: Expr): List<String> {
+        if (trace.isEmpty()) return listOf(ex.str())
+        return if (trace.last().endsWith(ex.str())) trace else trace + ex.str()
+    }
+
     fun simplify(input: String): Solution {
         val e = Parser.parse(input)
         val log = StepLog()
         log.add("m.given", emptyList(), listOf(e.str()))
-        val ex = Simp.expand(e)
         val ff = finalForm(e)
+        if (fractionSteps(e, log)) return Solution(log.steps, listOf(ff.str()))
+        val ex = Simp.expand(e)
         var last = e.str()
-        if (ex.str() != last && ex.str() != ff.str()) { log.add("m.expand", emptyList(), listOf(ex.str())); last = ex.str() }
-        if (ff.str() != last) log.add("m.simplify", emptyList(), listOf(ff.str()))
+        val trace = ExpandTrace.lines(e, ex)
+        if (trace.isNotEmpty() || (ex.str() != last && ex.str() != ff.str())) {
+            log.add("m.expand", emptyList(), expandLines(trace, ex), expandNote(trace))
+            last = ex.str()
+        }
+        if (ff.str() != last) log.add("m.simplify", emptyList(), listOf(ff.str()),
+            L("Sommiamo i termini simili e riduciamo l'espressione alla forma più semplice.", "Add the like terms and reduce the expression to its simplest form."))
         return Solution(log.steps, listOf(ff.str()))
     }
 
@@ -61,8 +116,12 @@ object Engine {
         log.add("m.given", emptyList(), listOf(e.str()))
         val ex = Simp.expand(e)
         val ff = finalForm(ex)
-        if (ex.str() != e.str()) log.add("m.expand", emptyList(), listOf(ex.str()))
-        if (ff.str() != ex.str()) log.add("m.collect", emptyList(), listOf(ff.str()))
+        if (ex.str() != e.str()) {
+            val trace = ExpandTrace.lines(e, ex)
+            log.add("m.expand", emptyList(), expandLines(trace, ex), expandNote(trace))
+        }
+        if (ff.str() != ex.str()) log.add("m.collect", emptyList(), listOf(ff.str()),
+            L("Mettiamo in ordine il risultato: termini simili sommati e potenze decrescenti.", "Tidy up the result: like terms added and powers in decreasing order."))
         return Solution(log.steps, listOf(ff.str()))
     }
 
