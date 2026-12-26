@@ -99,6 +99,13 @@ fun fmtDouble(x: Double, digits: Int = 10): String {
 
 private const val SUPS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 
+private fun rootSign(q: BigInteger): String? = when (q) {
+    BigInteger.valueOf(2) -> "√"
+    BigInteger.valueOf(3) -> "∛"
+    BigInteger.valueOf(4) -> "∜"
+    else -> null
+}
+
 private fun isAtom(e: Expr): Boolean = when (e) {
     is Num -> e.v.isInt && e.v.sign >= 0
     is Sym, is Cst, is Fn -> true
@@ -109,7 +116,7 @@ private fun simpleDen(x: Expr): Boolean {
     if (isAtom(x)) return true
     if (x is Pow && x.e is Num) {
         val r = (x.e as Num).v
-        if (r == Rational.of(1, 2)) return true
+        if (r.sign > 0 && !r.isInt && r.n == BigInteger.ONE && rootSign(r.d) != null) return true
         if (r.isInt && r.sign > 0 && (isAtom(x.b) || x.b is Add || x.b is Mul)) return true
     }
     return false
@@ -133,6 +140,9 @@ fun posPart(e: Expr): Expr = when (e) {
 }
 
 fun Expr.str(): String = pr(this, 0)
+
+/** Text of the expression as an operand: p = 2 for a factor of a product, 3 for the base of a power. */
+fun Expr.strP(p: Int): String = pr(this, p)
 
 private fun pr(e: Expr, p: Int): String = when (e) {
     is Num -> { val s = fmtRat(e.v); if (p >= 3 && (e.v.sign < 0 || !e.v.isInt)) "($s)" else s }
@@ -162,7 +172,7 @@ private fun joinParts(cn: BigInteger, parts: List<String>): String {
         val prev = parts[i - 1]
         val q = parts[i]
         val fnCall = prev.endsWith(")") && prev.isNotEmpty() && prev[0].isLetter()
-        val implicit = q.startsWith("(") && prev.isNotEmpty() && !fnCall && !prev.contains('^') && !prev.startsWith("√") &&
+        val implicit = q.startsWith("(") && prev.isNotEmpty() && !fnCall && !prev.contains('^') && !prev.startsWith("√") && !prev.startsWith("∛") && !prev.startsWith("∜") &&
             (prev.endsWith(")") || prev.last().isLetterOrDigit() || SUPS.indexOf(prev.last()) >= 0)
         sb.append(if (implicit) "" else "·").append(q)
     }
@@ -205,9 +215,10 @@ private fun prPow(e: Pow, p: Int): String {
         val k = -ex.v
         val d: Expr = if (k == Rational.ONE) e.b else Pow(e.b, Num(k))
         s = "1/" + prDen(d)
-    } else if (ex is Num && ex.v == Rational.of(1, 2)) {
-        s = "√" + (if (isAtom(e.b)) pr(e.b, 3) else "(" + pr(e.b, 0) + ")")
-    } else if (ex is Num && ex.v.isInt && ex.v.n.bitLength() < 7) {
+    } else if (ex is Num && !ex.v.isInt && rootSign(ex.v.d) != null) {
+        val inner: Expr = if (ex.v.n == BigInteger.ONE) e.b else Pow(e.b, Num(Rational.of(ex.v.n)))
+        s = rootSign(ex.v.d)!! + (if (isAtom(inner)) pr(inner, 3) else "(" + pr(inner, 0) + ")")
+    } else if (ex is Num && ex.v.isInt) {
         s = pr(e.b, 3) + ex.v.n.toString().map { SUPS[it - '0'] }.joinToString("")
     } else {
         s = pr(e.b, 3) + "^" + (if (isAtom(ex)) pr(ex, 3) else "(" + pr(ex, 0) + ")")

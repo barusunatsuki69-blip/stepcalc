@@ -1,6 +1,6 @@
 package com.stepcalc.app.engine
 
-class Step(val key: String, val args: List<String>, val math: List<String>, val depth: Int) {
+class Step(val key: String, val args: List<String>, val math: List<String>, val depth: Int, val note: String = "") {
     val title: String get() = Tx.title(key, args)
     val explanation: String get() = Tx.expl(key, args)
 }
@@ -8,12 +8,15 @@ class Step(val key: String, val args: List<String>, val math: List<String>, val 
 class StepLog {
     val steps = ArrayList<Step>()
     var depth = 0
-    fun add(key: String, args: List<String> = emptyList(), math: List<String> = emptyList()) {
-        steps.add(Step(key, args, math, depth))
+    fun add(key: String, args: List<String> = emptyList(), math: List<String> = emptyList(), note: String = "") {
+        steps.add(Step(key, args, math, depth, note))
     }
 }
 
 class Solution(val steps: List<Step>, val answers: List<String>, val approx: Boolean = false)
+
+/** Text in the current language: L(italian, english). */
+fun L(i: String, e: String): String = if (Fmt.italian) i else e
 
 object Tx {
     private val T = HashMap<String, List<String>>()
@@ -101,25 +104,28 @@ object Tx {
         m("s.move", "Portiamo tutto al primo membro", "Move everything to one side",
             "Spostiamo tutti i termini a sinistra cambiando segno, per ottenere la forma P(x) = 0.",
             "We move all terms to the left, changing signs, to get the form P(x) = 0.")
-        m("s.lin.sides", "Sviluppiamo e riduciamo", "Expand and simplify",
-            "Eliminiamo le parentesi e sommiamo i termini simili in ciascun membro.",
-            "We remove the brackets and combine like terms on each side.")
-        m("s.lin.move", "Trasportiamo i termini", "Move the terms",
+        m("s.lin.expand", "Eliminiamo le parentesi", "Expand the brackets",
+            "Applichiamo la proprietà distributiva: il fattore fuori dalla parentesi moltiplica tutti i termini dentro.",
+            "We apply the distributive property: the factor outside the brackets multiplies every term inside.")
+        m("s.lin.sides", "Sommiamo i termini simili in ogni membro", "Combine like terms on each side",
+            "Riduciamo i termini simili in ciascun membro.",
+            "We combine like terms on each side.")
+        m("s.lin.move", "Portiamo i termini dall'altra parte", "Move the terms to the other side",
             "Portiamo i termini con {0} a sinistra e i termini noti a destra, cambiando segno a ciò che attraversa l'uguale.",
             "We move the terms with {0} to the left and the constants to the right, changing the sign of whatever crosses the equals sign.")
         m("s.lin.combine", "Sommiamo i termini simili", "Combine like terms",
             "Riduciamo i termini simili in ciascun membro.", "We combine like terms on each side.")
-        m("s.lin.div", "Dividiamo per il coefficiente", "Divide by the coefficient",
-            "Dividiamo entrambi i membri per il coefficiente di {0}, che è diverso da zero.",
-            "We divide both sides by the coefficient of {0}, which is not zero.")
+        m("s.lin.div", "Dividiamo entrambi i membri per {0}", "Divide both sides by {0}",
+            "Dividiamo entrambi i membri per il coefficiente di {1}, che è diverso da zero.",
+            "We divide both sides by the coefficient of {1}, which is not zero.")
         m("s.lin.form", "Equazione di primo grado", "Linear equation",
             "Ha la forma a·x + b = 0 con a = {0} e b = {1}, quindi x = −b/a.", "It has the form a·x + b = 0 with a = {0} and b = {1}, so x = −b/a.")
         m("s.identity", "Identità", "Identity",
             "Otteniamo 0 = 0: l'equazione è vera per ogni valore dell'incognita (equazione indeterminata).",
             "We get 0 = 0: the equation holds for every value of the unknown (indeterminate equation).")
         m("s.impossible", "Equazione impossibile", "Impossible equation",
-            "Otteniamo un'uguaglianza falsa (0 = {0}): nessun valore dell'incognita la verifica.",
-            "We get a false statement (0 = {0}): no value of the unknown satisfies it.")
+            "Otteniamo un'uguaglianza falsa ({0} = 0): nessun valore dell'incognita la verifica.",
+            "We get a false statement ({0} = 0): no value of the unknown satisfies it.")
         m("s.poly", "Equazione di grado {0}", "Equation of degree {0}",
             "Dopo aver sviluppato e ridotto, l'equazione ha la forma P(x) = 0 con P polinomio di grado {0}.",
             "After expanding and simplifying, the equation has the form P(x) = 0 with P a polynomial of degree {0}.")
@@ -188,6 +194,11 @@ object Tx {
         m("m.simplify", "Semplifichiamo", "Simplify",
             "Riduciamo l'espressione alla forma più semplice (per le frazioni algebriche: stesso denominatore e semplificazione dei fattori comuni).",
             "We reduce the expression to its simplest form (for algebraic fractions: common denominator and cancelling common factors).")
+        m("m.fraction.factor", "Scomponiamo numeratore e denominatore", "Factor the numerator and the denominator",
+            "Scomponiamo in fattori: così si vedono i fattori comuni.", "We factor both parts so the common factors become visible.")
+        m("m.fraction.cancel", "Semplifichiamo i fattori comuni", "Cancel the common factors",
+            "Un fattore presente sia sopra sia sotto si può semplificare (con la condizione che non sia zero).",
+            "A factor that appears both above and below can be cancelled (as long as it is not zero).")
         m("m.result", "Risultato", "Result")
         m("f.given", "Polinomio da scomporre", "Polynomial to factor")
         m("f.diffsq", "Differenza di quadrati", "Difference of squares",

@@ -16,17 +16,19 @@ class Parser private constructor(src: String) {
             "cbrt" to "cbrt", "abs" to "abs", "sgn" to "sgn"
         )
         private val NAMES: List<String> = FUNS.keys.sortedByDescending { it.length }
-        private const val SUPCH = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+        private const val SUPCH = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿˣʸ"
+        private const val SUPNORM = "0123456789+-()nxy"
 
         fun normalize(x: String): String {
             val sb = StringBuilder()
             var k = 0
             while (k < x.length) {
                 val c = x[k]
-                val si = SUPCH.indexOf(c)
-                if (si >= 0) {
-                    sb.append('^')
-                    while (k < x.length && SUPCH.indexOf(x[k]) >= 0) { sb.append(SUPCH.indexOf(x[k])); k++ }
+                if (SUPCH.indexOf(c) >= 0) {
+                    val run = StringBuilder()
+                    while (k < x.length && SUPCH.indexOf(x[k]) >= 0) { run.append(SUPNORM[SUPCH.indexOf(x[k])]); k++ }
+                    val r = run.toString()
+                    if (r.all { it.isDigit() }) sb.append('^').append(r) else sb.append("^(").append(r).append(')')
                     continue
                 }
                 when (c) {
@@ -55,7 +57,7 @@ class Parser private constructor(src: String) {
 
     private fun peek(): Char = if (i < s.length) s[i] else '\u0000'
     private fun skip() { while (i < s.length && s[i] == ' ') i++ }
-    private fun startsPrimary(c: Char): Boolean = c.isLetter() || c.isDigit() || c == '(' || c == '√' || c == '.'
+    private fun startsPrimary(c: Char): Boolean = c.isLetter() || c.isDigit() || c == '(' || c == '√' || c == '∛' || c == '∜' || c == '.'
 
     private fun parseAll(): Expr {
         if (s.isBlank()) throw MathError("err.empty")
@@ -138,6 +140,8 @@ class Parser private constructor(src: String) {
             return Fn("abs", e)
         }
         if (c == '√') { i++; return Pow(primary(), HALF) }
+        if (c == '∛') { i++; return Pow(primary(), numR(1, 3)) }
+        if (c == '∜') { i++; return Pow(primary(), numR(1, 4)) }
         if (c.isLetter()) return ident()
         throw MathError("err.syntax", if (i < s.length) s.substring(i) else "")
     }
