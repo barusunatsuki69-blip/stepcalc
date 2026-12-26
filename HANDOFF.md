@@ -1,4 +1,4 @@
-# StepCalc - handoff notes (updated 2026-12-21)
+# StepCalc - handoff notes (updated 2026-12-25)
 
 ## What this is
 Android calculator with step-by-step solutions and explanations (Italiano / English, switchable in the app).
@@ -21,42 +21,30 @@ Modes: Calcola, Semplifica, Espandi, Scomponi, Deriva, Risolvi. IT/EN switch, DE
 Engine (tested): derivatives with all rules, equations of any degree (linear, quadratic, biquadratic, binomial, Ruffini, rational equations with domain check, numeric fallback), factoring with Ruffini, simplify, expand.
 The engine self-test passes (bad=0). The Android screen was NEVER run by Claude (it cannot be compiled outside CI), so UI bugs are possible.
 
-## OPEN FEEDBACK from Franco's first test (do these first)
-1) He cannot find the x key. In MainActivity.kt buildPages() page 1, row 1, third key is dk("x"), so it exists, but he did not see it
-   (maybe he only looked at the f(x) page, or confused it with the multiplication key). Make variables impossible to miss: x and y keys on BOTH pages,
-   a distinct colour, bigger. If unsure, ask him for a screenshot.
-2) The steps look like theory, not like progress. He wants each step to say what is done to HIS expression and to show the result. Example he gave:
-   2x+4=0 -> move the 4 to the other side so it becomes 2x = -4 -> simplify to get x -> x = -2.
-   Today every card has a rule title + a long generic explanation (texts in Tx, Steps.kt) + the math lines, and the math lines are small, so it reads as theory.
-   Proposed design:
-   - Add a short specific narration to Step (new field note: String, built by the engine in the current language with Fmt.italian, using the real terms and numbers)
-     and show it under the title. Keep the generic theory in Tx but show it only when the switch is on (rename it Teoria/Theory, default OFF).
-   - Card order: title, narration, math lines (bigger, they are the real content), theory (hidden by default).
-   - Engine places to rewrite: Solve.kt classicLinear (say which term moves and that it changes sign, then which number both sides are divided by),
-     linear(), quadratic() (put the real numbers in each sentence), ruffiniReduce() (which root was tried and why it works), rational equations (which denominators,
-     which root is rejected), Derive.kt (instantiate the rule with the real f and g, e.g. D[x^2*e^x] = D[x^2]*e^x + x^2*D[e^x], then the pieces),
-     Engine.simplify/expand (show each intermediate expansion, not only the final result), factor.
-   - Acceptance: Risolvi 2x+4=0 gives three meaningful steps (move 4: 2x = -4; divide by 2: x = -4/2; result x = -2).
-     Risolvi 2(x-3)+4=x+1 gives: expand the brackets (2x - 6 + 4 = x + 1), combine (2x - 2 = x + 1), move x left and the number right (2x - x = 1 + 2), combine (x = 3).
-3) He HATES exponents shown as 2^2. He wants raised exponents everywhere, also huge ones like 2 followed by raised 910, and an exponent key/mode.
-   Proposed design:
-   - Engine printing (Expr.kt prPow): superscript digits are used today only when the exponent is an integer below 128 (bitLength < 7). Remove that limit (any non-negative integer).
-     Print x^(1/3) as the cube-root sign, x^(1/4) as the fourth-root sign, x^(p/q) with q in 2..4 as a root of x^p; other rational exponents keep ^(p/q).
-   - Parser.normalize(): already turns runs of superscript digits into ^digits; extend it to superscript minus, plus, parentheses and the letters n, x, y.
-   - UI: display conversion. Any remaining caret followed by digits, sign+digits, one letter or a parenthesised group is shown raised
-     (AnnotatedString + SpanStyle(baselineShift = BaselineShift.Superscript, smaller fontSize)) without the caret character.
-     Apply it to the expression field, step titles, narration, theory, math lines and answers. The cursor is an index in the stored text, so convert the text before and after the cursor separately.
-   - Keypad: replace the ^ key by a key labelled with a raised n that inserts ^ (the exponent then shows raised automatically, no separate mode is needed:
-     typing 2, the exponent key, 9, 1, 0 shows 2 with raised 910). Keep the key that inserts ^2.
-   - Acceptance: no screen ever shows a caret, except for a moment while the cursor sits right after it.
-Add self-test cases for every engine change (tests/EngineSelfTest.kt).
+## Build 2 (fixes for Franco's first test) - waiting for his test
+Done; the engine self-test passes (bad=0). The Android screen was again NEVER run by Claude: MainActivity.kt was only type-checked against hand-written Compose stubs, so layout and visual bugs are possible.
+1) x key: a fixed row above both keypad pages (x, y, exponent key, x^2, =). x and y are big, italic, blue. Page 1 lost x and ^ (now in that row), page 2 lost y, = and x^2 (now in that row).
+   Page 2 gained the cube-root key and x^-1; page 1 gained sqrt and %.
+2) Steps: Step has a new field note (specific narration built by the engine in the current language, helper L(it, en) in Steps.kt).
+   Card order: title, narration, math lines (19 sp, monospace only for tables), theory only when the Theory switch is on (default OFF, pref "theory").
+   - Linear equations: expand brackets, combine, move (which term crosses the = and its new sign), combine, divide by the real coefficient. Steps that change nothing are skipped.
+   - Quadratic, Ruffini (with the P(r) evaluation line), biquadratic, binomial, rational (domain, common denominator, rejected roots) have notes with the real numbers.
+   - Derivatives: the rule is written with the real f and g, e.g. D[x^2*e^x] = D[x^2]*e^x + x^2*D[e^x]; Deriver then shows the pieces.
+   - Expand/simplify: Trace.kt (ExpandTrace) shows each multiplication (raw terms, then combined, with a reliability check against Simp.expand); algebraic fractions show factor, then cancel.
+3) Exponents: the printer uses superscript digits for every non-negative integer exponent and the root signs for x^(1/3), x^(1/4), x^(p/q) with q in 2..4; other exponents keep ^(..).
+   - Parser.normalize reads superscript digits, + - ( ) and n x y, and the cube/fourth-root signs.
+   - Raise.kt (pure Kotlin, tested) splits any text into normal / raised / cursor pieces, so no screen shows a caret. MainActivity.rich() turns the pieces into an AnnotatedString (BaselineShift.Superscript).
+     It is used for the expression field, results, steps, history, pills and key labels. A caret with nothing after it shows a raised dim square; the cursor inside an exponent is small and raised.
+   - The old ^ key is now the key with x and a raised n (inserts ^); the x^2 key inserts ^2.
+Next: Franco's test results (see his message), then stage 2 of the roadmap.
 
 ## Layout
 - app/src/main/java/com/stepcalc/app/MainActivity.kt - Compose UI: mode chips, expression display with cursor, keypad (2 pages), steps view, history, IT/EN switch, DEG/RAD.
 - app/src/main/java/com/stepcalc/app/engine/ - pure Kotlin engine (no Android imports):
   - Rational.kt exact fractions; Expr.kt expression tree + text printer (Fmt.italian picks sen/tg/arcsen...); Parser.kt (IT/EN names, implicit multiplication, ; separates function arguments); Eval.kt numeric evaluation
   - Simp.kt simplifier; Poly.kt polynomials over Q, rational roots, factoring, rational functions, finalForm/factoredForm
-  - Steps.kt: Step, StepLog, Solution and Tx = every step text as 4 strings (titleIt, titleEn, explanationIt, explanationEn; {0},{1} placeholders)
+  - Steps.kt: Step (with note), StepLog, Solution, L(it, en) and Tx = every generic step text as 4 strings (titleIt, titleEn, explanationIt, explanationEn; {0},{1} placeholders)
+  - Raise.kt: splits text into normal/raised/cursor pieces (no caret on screen); Trace.kt: expansion lines for Expand/Simplify
   - Derive.kt derivatives with steps; Solve.kt equations with steps and factor steps; Engine.kt public API: calc, simplify, expand, factor, derive, solve
 - tests/EngineSelfTest.kt - numeric self-test (derivatives vs finite differences, roots by substitution, every step key must exist in Tx).
 - .github/workflows/build.yml - builds the release APK (about 4-5 minutes) and replaces the latest release.
@@ -67,7 +55,8 @@ Add self-test cases for every engine change (tests/EngineSelfTest.kt).
    https://github.com/JetBrains/kotlin/releases/download/v1.9.24/kotlin-compiler-1.9.24.zip (about 90 MB, works), then
    kotlinc app/src/main/java/com/stepcalc/app/engine/*.kt tests/EngineSelfTest.kt -d out.jar
    java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp out.jar:kotlinc/lib/kotlin-stdlib.jar EngineSelfTestKt     (expect bad=0)
-   The Android UI cannot be compiled in the sandbox (Google Maven is blocked): CI is the only compile check for MainActivity.kt. Keep UI edits careful and use APIs already used in the file or well known ones.
+   The Android UI cannot be compiled in the sandbox (Google Maven is blocked): CI is the only real compile check for MainActivity.kt. Keep UI edits careful and use APIs already used in the file or well known ones.
+   Cheap safety net used in build 2: write tiny stub files for the androidx APIs that MainActivity.kt imports and compile it with kotlinc against the engine jar (catches typos and type errors, not Compose behaviour).
 3. Push with the Composio GitHub toolkit. Rules:
    - Write AND commit in the SAME workbench cell: the workbench sandbox can be recycled between cells and /tmp is lost.
    - Never put three backticks in code sent to the workbench: the connector then fails with a generic server error.
@@ -82,7 +71,7 @@ Add self-test cases for every engine change (tests/EngineSelfTest.kt).
 
 ## Roadmap (staged)
 1. DONE (build 1): calculator, simplify, expand, factor (Ruffini), derivatives, equations (linear, quadratic, biquadratic, Ruffini, rational, numeric fallback).
-1b. NEXT: the three open feedback items above.
+1b. DONE in build 2 (waiting for Franco's test): x key, specific step narration, raised exponents. NEXT: his test results, then stage 2.
 2. Limits with steps, function study (domain, symmetry, intercepts, sign, asymptotes, f', f'', extrema, inflection, graph), inequalities, systems.
 3. Integrals (table, substitution, by parts, partial fractions), definite integrals, areas, volumes of revolution, improper integrals.
 4. Trigonometry (exact values, identities, goniometric equations), exponential/log equations, absolute value and irrational equations, analytic geometry (lines, conics), sequences.

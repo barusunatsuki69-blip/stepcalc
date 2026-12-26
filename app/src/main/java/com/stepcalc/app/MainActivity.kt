@@ -48,13 +48,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stepcalc.app.engine.Engine
 import com.stepcalc.app.engine.Fmt
 import com.stepcalc.app.engine.MathError
+import com.stepcalc.app.engine.Raise
 import com.stepcalc.app.engine.Solution
 import com.stepcalc.app.engine.Step
 import com.stepcalc.app.engine.Tx
@@ -69,6 +72,8 @@ private val KeyFn = Color(0xFF1B1B24)
 private val Dim = Color(0xFF9A9AA8)
 private val TextC = Color(0xFFEDEDF2)
 private val ErrC = Color(0xFFFF6B6B)
+private val VarC = Color(0xFF63D2FF)
+private val VarBg = Color(0xFF123142)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -173,9 +178,26 @@ private fun pretty(s: String): String {
     return s.replace(MINUS1, "−").replace(MINUS2, "−")
 }
 
+/** Text with exponents raised, so no caret is ever shown. cursor = index in the stored text (or -1 for none). */
+private fun rich(s: String, size: Float, cursor: Int = -1): AnnotatedString {
+    val ps = Raise.pieces(pretty(s), cursor)
+    return buildAnnotatedString {
+        for (p in ps) {
+            if (p.cursor) {
+                if (p.raised) withStyle(SpanStyle(color = Orange, baselineShift = BaselineShift.Superscript, fontSize = (size * 0.62f).sp)) { append("|") }
+                else withStyle(SpanStyle(color = Orange)) { append("|") }
+            } else if (p.raised) {
+                withStyle(SpanStyle(color = if (p.ghost) Dim else Color.Unspecified, baselineShift = BaselineShift.Superscript, fontSize = (size * 0.62f).sp)) { append(p.text) }
+            } else {
+                append(p.text)
+            }
+        }
+    }
+}
+
 private val TOKENS = listOf(
     "arcsen(", "arcsin(", "arccos(", "arctan(", "arctg(", "senh(", "sinh(", "cosh(", "tanh(",
-    "sen(", "sin(", "cos(", "tan(", "tg(", "abs(", "ln(", "lg(", "√(", "e^("
+    "sen(", "sin(", "cos(", "tan(", "tg(", "abs(", "ln(", "lg(", "√(", "∛(", "e^("
 ).sortedByDescending { it.length }
 
 private fun tokenLen(before: String): Int {
@@ -197,7 +219,7 @@ private fun buildPages(): List<List<List<Key>>> {
     val acos = Fmt.fnName("acos")
     val atan = Fmt.fnName("atan")
     val p1 = listOf(
-        listOf(dk("("), dk(")"), dk("x"), dk("^", 1), ak("⌫", "back")),
+        listOf(dk("("), dk(")"), fk("√", "√("), fk("%", "%"), ak("⌫", "back")),
         listOf(dk("7"), dk("8"), dk("9"), dk("÷", 1), ak("AC", "clear")),
         listOf(dk("4"), dk("5"), dk("6"), dk("×", 1), ak("◀", "left")),
         listOf(dk("1"), dk("2"), dk("3"), dk("−", 1), ak("▶", "right")),
@@ -205,13 +227,18 @@ private fun buildPages(): List<List<List<Key>>> {
     )
     val p2 = listOf(
         listOf(fk(sin, "$sin("), fk(cos, "$cos("), fk(tan, "$tan("), fk("√", "√("), ak("⌫", "back")),
-        listOf(fk(asin, "$asin("), fk(acos, "$acos("), fk(atan, "$atan("), fk("x²", "^2"), ak("AC", "clear")),
+        listOf(fk(asin, "$asin("), fk(acos, "$acos("), fk(atan, "$atan("), fk("∛", "∛("), ak("AC", "clear")),
         listOf(fk("ln", "ln("), fk("lg", "lg("), fk("eˣ", "e^("), fk("|x|", "abs("), ak("◀", "left")),
-        listOf(dk("e"), dk("y"), fk("=", "="), fk(";", ";"), ak("▶", "right")),
-        listOf(dk("("), dk(")"), dk("π"), fk("n!", "!"), ak("=", "run", 3))
+        listOf(dk("e"), dk("π"), dk("("), dk(")"), ak("▶", "right")),
+        listOf(fk("n!", "!"), fk("%", "%"), fk(";", ";"), fk("x⁻¹", "^(-1)"), ak("=", "run", 3))
     )
     return listOf(p1, p2)
 }
+
+/** Always visible on both pages: the variables x and y (big, coloured), the exponent keys and the equals sign. */
+private fun buildVarRow(): List<Key> = listOf(
+    Key("x", "x", null, 4), Key("y", "y", null, 4), Key("xⁿ", "^", null, 1), Key("x²", "^2", null, 1), Key("=", "=", null, 2)
+)
 
 // ------------------------------------------------------------------ main screen
 
@@ -219,7 +246,7 @@ private fun buildPages(): List<List<List<Key>>> {
 private fun StepCalcApp(prefs: SharedPreferences) {
     var lang by remember { mutableStateOf(prefs.getString("lang", "it") ?: "it") }
     var deg by remember { mutableStateOf(prefs.getBoolean("deg", true)) }
-    var showExpl by remember { mutableStateOf(prefs.getBoolean("expl", true)) }
+    var showExpl by remember { mutableStateOf(prefs.getBoolean("theory", false)) }
     val ita = lang == "it"
     Fmt.italian = ita
 
@@ -238,6 +265,7 @@ private fun StepCalcApp(prefs: SharedPreferences) {
     var draft by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
     val pagesList = remember(lang) { buildPages() }
+    val varRow = remember { buildVarRow() }
 
     val input = if (mode == 0) text else activeText
     LaunchedEffect(input, mode, lang, deg, runKey) {
@@ -323,15 +351,9 @@ private fun StepCalcApp(prefs: SharedPreferences) {
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             val cur = cursor.coerceIn(0, text.length)
-            val shown = buildAnnotatedString {
-                if (text.isEmpty()) {
-                    withStyle(SpanStyle(color = Dim)) { append(if (ita) "Scrivi qui…" else "Type here…") }
-                } else {
-                    append(pretty(text.substring(0, cur)))
-                    withStyle(SpanStyle(color = Orange)) { append("|") }
-                    append(pretty(text.substring(cur)))
-                }
-            }
+            val shown = if (text.isEmpty()) buildAnnotatedString {
+                withStyle(SpanStyle(color = Dim)) { append(if (ita) "Scrivi qui…" else "Type here…") }
+            } else rich(text, 30f, cur)
             ScrollLine(shown, 30, TextC, false, true, cur == text.length)
         }
         // result area
@@ -353,7 +375,7 @@ private fun StepCalcApp(prefs: SharedPreferences) {
             } else if (o is Outcome.Ok) {
                 StepsView(
                     o.sol, showExpl, ita,
-                    { v -> showExpl = v; prefs.edit().putBoolean("expl", v).apply() },
+                    { v -> showExpl = v; prefs.edit().putBoolean("theory", v).apply() },
                     { s -> clipboard.setText(AnnotatedString(s)) }
                 )
             }
@@ -370,8 +392,11 @@ private fun StepCalcApp(prefs: SharedPreferences) {
         }
         if (keypadOpen) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Row(Modifier.fillMaxWidth().height(50.dp)) {
+                    varRow.forEach { k -> KeyButton(k, Modifier.weight(1f).fillMaxHeight()) { onKey(k) } }
+                }
                 pagesList[page].forEach { row ->
-                    Row(Modifier.fillMaxWidth().height(52.dp)) {
+                    Row(Modifier.fillMaxWidth().height(46.dp)) {
                         row.forEach { k -> KeyButton(k, Modifier.weight(1f).fillMaxHeight()) { onKey(k) } }
                     }
                 }
@@ -421,8 +446,8 @@ private fun StepCalcApp(prefs: SharedPreferences) {
                             }.padding(vertical = 8.dp)
                         ) {
                             Text((if (ita) MODES_IT else MODES_EN)[h.mode], color = Orange, fontSize = 12.sp)
-                            Text(pretty(h.text), fontSize = 16.sp)
-                            if (h.result.isNotEmpty()) Text("= " + pretty(h.result), color = Dim, fontSize = 14.sp)
+                            Text(rich(h.text, 16f), fontSize = 16.sp)
+                            if (h.result.isNotEmpty()) Text(rich("= " + h.result, 14f), color = Dim, fontSize = 14.sp)
                         }
                     }
                 }
@@ -451,20 +476,27 @@ private fun Pill(label: String, selected: Boolean = false, onClick: () -> Unit) 
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (selected) Color.Black else TextC, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(rich(label, 13f), color = if (selected) Color.Black else TextC, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun KeyButton(key: Key, modifier: Modifier, onClick: () -> Unit) {
-    val bg = if (key.kind == 3) Orange else if (key.kind == 0) KeyBg else KeyFn
-    val fg = if (key.kind == 3) Color.Black else if (key.kind == 1) Orange else if (key.kind == 2) Dim else TextC
-    val size = if (key.kind == 2) (if (key.label.length > 3) 12.sp else 15.sp) else 22.sp
+    val bg = if (key.kind == 3) Orange else if (key.kind == 4) VarBg else if (key.kind == 0) KeyBg else KeyFn
+    val fg = if (key.kind == 3) Color.Black else if (key.kind == 4) VarC else if (key.kind == 1) Orange else if (key.kind == 2) Dim else TextC
+    val size = if (key.kind == 4) 28.sp else if (key.kind == 2) (if (key.label.length > 3) 12.sp else 15.sp) else 22.sp
     Box(
         modifier.padding(3.dp).clip(RoundedCornerShape(14.dp)).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(key.label, color = fg, fontSize = size, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(
+            rich(key.label, size.value),
+            color = fg,
+            fontSize = size,
+            fontWeight = FontWeight.Medium,
+            fontStyle = if (key.kind == 4) FontStyle.Italic else FontStyle.Normal,
+            maxLines = 1
+        )
     }
 }
 
@@ -492,8 +524,8 @@ private fun CalcResult(o: Outcome, submitted: Boolean) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp), horizontalAlignment = Alignment.End) {
         if (o is Outcome.Ok) {
             val a = o.sol.answers
-            if (a.isNotEmpty()) ScrollLine(AnnotatedString(pretty(a[0])), 44, TextC, false, true, true)
-            for (i in 1 until a.size) ScrollLine(AnnotatedString(pretty(a[i])), 20, Dim, false, true, true)
+            if (a.isNotEmpty()) ScrollLine(rich(a[0], 44f), 44, TextC, false, true, true)
+            for (i in 1 until a.size) ScrollLine(rich(a[i], 20f), 20, Dim, false, true, true)
         } else if (o is Outcome.Err && submitted) {
             Text(o.msg, color = ErrC, fontSize = 16.sp)
         }
@@ -525,7 +557,7 @@ private fun StepsView(sol: Solution, showExpl: Boolean, ita: Boolean, onToggleEx
             Spacer(Modifier.height(6.dp))
             SelectionContainer {
                 Column {
-                    sol.answers.forEach { Text(pretty(it), fontSize = 20.sp, color = TextC) }
+                    sol.answers.forEach { Text(rich(it, 20f), fontSize = 20.sp, color = TextC) }
                 }
             }
         }
@@ -534,7 +566,7 @@ private fun StepsView(sol: Solution, showExpl: Boolean, ita: Boolean, onToggleEx
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (ita) "Passaggi" else "Steps", fontWeight = FontWeight.Bold, color = TextC, fontSize = 16.sp)
                 Spacer(Modifier.weight(1f))
-                Text(if (ita) "Spiegazioni" else "Explanations", color = Dim, fontSize = 13.sp)
+                Text(if (ita) "Teoria" else "Theory", color = Dim, fontSize = 13.sp)
                 Spacer(Modifier.width(6.dp))
                 Switch(checked = showExpl, onCheckedChange = onToggleExpl)
             }
@@ -558,21 +590,26 @@ private fun StepCard(label: String, st: Step, showExpl: Boolean) {
             .padding(12.dp)
     ) {
         Text(
-            label + " " + st.title,
+            rich(label + " " + st.title, 15f),
             fontWeight = FontWeight.SemiBold,
             color = if (st.depth == 0) Orange else TextC,
             fontSize = 15.sp
         )
+        if (st.note.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(rich(st.note, 14f), color = TextC, fontSize = 14.sp)
+        }
+        for (m in st.math) {
+            Spacer(Modifier.height(5.dp))
+            val mono = m.contains('|') || m.startsWith(" ")
+            ScrollLine(rich(m, 19f), 19, TextC, mono, false, false)
+        }
         if (showExpl) {
             val ex = st.explanation
             if (ex.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(ex, color = Dim, fontSize = 13.sp, lineHeight = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(rich(ex, 13f), color = Dim, fontSize = 13.sp, lineHeight = 18.sp)
             }
-        }
-        for (m in st.math) {
-            Spacer(Modifier.height(4.dp))
-            ScrollLine(AnnotatedString(pretty(m)), 15, TextC, true, false, false)
         }
     }
 }
